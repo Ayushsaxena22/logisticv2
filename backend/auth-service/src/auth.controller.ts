@@ -2,6 +2,19 @@ import { Controller } from '@nestjs/common';
 import { MessagePattern, Payload } from '@nestjs/microservices';
 import { AuthService } from './auth.service';
 
+const toErrorResponse = (error: unknown) => {
+  if (error instanceof Error) {
+    const statusCode =
+      typeof (error as Error & { statusCode?: unknown }).statusCode === 'number'
+        ? ((error as Error & { statusCode: number }).statusCode)
+        : 500;
+
+    return { success: false, error: error.message, statusCode };
+  }
+
+  return { success: false, error: 'Unexpected auth service error', statusCode: 500 };
+};
+
 @Controller()
 export class AuthController {
   constructor(private readonly authService: AuthService) {}
@@ -12,7 +25,7 @@ export class AuthController {
       const result = await this.authService.createUser(data);
       return { success: true, data: result };
     } catch (e) {
-      return { success: false, error: e.message };
+      return toErrorResponse(e);
     }
   }
 
@@ -22,7 +35,7 @@ export class AuthController {
       const result = await this.authService.loginUser(data);
       return { success: true, data: result };
     } catch (e) {
-      return { success: false, error: e.message };
+      return toErrorResponse(e);
     }
   }
 
@@ -32,7 +45,7 @@ export class AuthController {
       const result = await this.authService.forgotPassword(data.email);
       return { success: true, data: result };
     } catch (e) {
-      return { success: false, error: e.message };
+      return toErrorResponse(e);
     }
   }
 
@@ -42,7 +55,7 @@ export class AuthController {
       const result = await this.authService.verifyOtp(data.email, data.otp);
       return { success: true, data: result };
     } catch (e) {
-      return { success: false, error: e.message };
+      return toErrorResponse(e);
     }
   }
 
@@ -52,7 +65,7 @@ export class AuthController {
       const result = await this.authService.resetPassword(data.email, data.otp, data.newPassword);
       return { success: true, data: result };
     } catch (e) {
-      return { success: false, error: e.message };
+      return toErrorResponse(e);
     }
   }
 
@@ -62,7 +75,7 @@ export class AuthController {
       const result = await this.authService.getDrivers();
       return { success: true, data: result };
     } catch (e) {
-      return { success: false, error: e.message };
+      return toErrorResponse(e);
     }
   }
 }

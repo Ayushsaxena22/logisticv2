@@ -8,6 +8,15 @@ import * as crypto from 'crypto';
 import * as nodemailer from 'nodemailer';
 import validator from 'validator';
 
+class AuthError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number,
+  ) {
+    super(message);
+  }
+}
+
 @Injectable()
 export class AuthService {
   constructor(@InjectModel(User.name) private userModel: Model<UserDocument>) {}
@@ -17,20 +26,44 @@ export class AuthService {
     auth: { user: process.env.EMAIL_USER, pass: process.env.EMAIL_PASS },
   });
 
+  private assertEnv(name: string) {
+    const value = process.env[name];
+    if (!value) {
+      throw new AuthError(`${name} is not configured`, 500);
+    }
+    return value;
+  }
+
+  private badRequest(message: string): never {
+    throw new AuthError(message, 400);
+  }
+
+  private unauthorized(message: string): never {
+    throw new AuthError(message, 401);
+  }
+
+  private notFound(message: string): never {
+    throw new AuthError(message, 404);
+  }
+
+  private conflict(message: string): never {
+    throw new AuthError(message, 409);
+  }
+
   async createUser(data: any) {
     const username = data.username?.trim();
     const email = data.email?.trim().toLowerCase();
     const password = data.password;
     const role = (data.role || 'customer').toLowerCase();
 
-    if (!username || !email || !password) throw new Error('All fields are required');
-    if (!['customer', 'driver', 'admin'].includes(role)) throw new Error('Invalid role');
-    if (!validator.isEmail(email)) throw new Error('Email must be valid');
+    if (!username || !email || !password) this.badRequest('All fields are required');
+    if (!['customer', 'driver', 'admin'].includes(role)) this.badRequest('Invalid role');
+    if (!validator.isEmail(email)) this.badRequest('Email must be valid');
     if (!validator.isStrongPassword(password, { minLength: 8, minLowercase: 1, minUppercase: 1, minNumbers: 1, minSymbols: 1 }))
-      throw new Error('Password must contain uppercase, lowercase, number and special character');
+      this.badRequest('Password must contain uppercase, lowercase, number and special character');
 
     const existing = await this.userModel.findOne({ email });
-    if (existing) throw new Error('User already exists');
+    if (existing) this.conflict('User already exists');
 
     const hashPassword = await bcrypt.hash(password, 10);
     const user = await this.userModel.create({ username, email, password: hashPassword, role });
@@ -42,18 +75,18 @@ export class AuthService {
     const email = data.email?.trim().toLowerCase();
     const password = data.password;
 
-    if (!email || !password) throw new Error('Email and password are required');
-    if (!validator.isEmail(email)) throw new Error('Email must be valid');
+    if (!email || !password) this.badRequest('Email and password are required');
+    if (!validator.isEmail(email)) this.badRequest('Email must be valid');
 
     const user = await this.userModel.findOne({ email });
-    if (!user) throw new Error('User does not exist');
+    if (!user) this.notFound('User does not exist');
 
     const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) throw new Error('Password is incorrect');
+    if (!isMatch) this.unauthorized('Password is incorrect');
 
     const token = jwt.sign(
       { userId: user._id, email: user.email, role: user.role },
-     process.env.JWT_SECRET as string,
+      this.assertEnv('JWT_SECRET'),
       { expiresIn: '1h' },
     );
 
@@ -66,11 +99,14 @@ export class AuthService {
 
   async forgotPassword(email: string) {
     const cleanEmail = email?.trim().toLowerCase();
-    if (!cleanEmail) throw new Error('Email is required');
-    if (!validator.isEmail(cleanEmail)) throw new Error('Email must be valid');
+    if (!cleanEmail) this.badRequest('Email is required');
+    if (!validator.isEmail(cleanEmail)) this.badRequest('Email must be valid');
 
     const user = await this.userModel.findOne({ email: cleanEmail });
-    if (!user) throw new Error('User not found');
+    if (!user) this.notFound('User not found');
+
+    this.assertEnv('EMAIL_USER');
+    this.assertEnv('EMAIL_PASS');
 
     const otp = String(Math.floor(100000 + Math.random() * 900000));
     const hashedOtp = crypto.createHash('sha256').update(otp).digest('hex');
@@ -92,12 +128,12 @@ export class AuthService {
   async verifyOtp(email: string, otp: string) {
     const cleanEmail = email?.trim().toLowerCase();
     const user = await this.userModel.findOne({ email: cleanEmail });
-    if (!user) throw new Error('User not found');
+    if (!user) this.notFound('User not found');
 
     const hashedOtp = crypto.createHash('sha256').update(String(otp)).digest('hex');
-    if (!user.resetOtp || !user.resetOtpExpires) throw new Error('OTP not requested');
-    if (user.resetOtpExpires < new Date()) throw new Error('OTP expired');
-    if (user.resetOtp !== hashedOtp) throw new Error('Invalid OTP');
+    if (!user.resetOtp || !user.resetOtpExpires) this.badRequest('OTP not requested');
+    if (user.resetOtpExpires < new Date()) this.badRequest('OTP expired');
+    if (user.resetOtp !== hashedOtp) this.badRequest('Invalid OTP');
 
     return { message: 'OTP verified successfully' };
   }
@@ -105,19 +141,19 @@ export class AuthService {
   async resetPassword(email: string, otp: string, newPassword: string) {
     const cleanEmail = email?.trim().toLowerCase();
     if (!validator.isStrongPassword(newPassword, { minLength: 8, minLowercase: 1, minUppercase: 1, minNumbers: 1, minSymbols: 1 }))
-      throw new Error('Password must contain uppercase, lowercase, number and special character');
+      this.badRequest('Password must contain uppercase, lowercase, number and special character');
 
     const user = await this.userModel.findOne({ email: cleanEmail });
-    if (!user) throw new Error('User not found');
+    if (!user) this.notFound('User not found');
 
     const hashedOtp = crypto.createHash('sha256').update(String(otp)).digest('hex');
-    if (!user.resetOtp || !user.resetOtpExpires) throw new Error('OTP not requested');
-    if (user.resetOtpExpires < new Date()) throw new Error('OTP expired');
-    if (user.resetOtp !== hashedOtp) throw new Error('Invalid OTP');
+    if (!user.resetOtp || !user.resetOtpExpires) this.badRequest('OTP not requested');
+    if (user.resetOtpExpires < new Date()) this.badRequest('OTP expired');
+    if (user.resetOtp !== hashedOtp) this.badRequest('Invalid OTP');
 
     user.password = await bcrypt.hash(newPassword, 10);
-   user.resetOtp = null as any;
-user.resetOtpExpires = null as any;
+    user.resetOtp = null as any;
+    user.resetOtpExpires = null as any;
     await user.save();
 
     return { message: 'Password reset successful' };

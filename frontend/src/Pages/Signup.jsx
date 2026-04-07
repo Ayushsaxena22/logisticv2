@@ -59,6 +59,11 @@ export default function Signup() {
                     placeholder={placeholder}
                     className="w-full pl-10 pr-4 py-3 bg-[#121d40]/90 text-white rounded-xl border border-[#8ea2ff4d] placeholder:text-slate-400 focus:border-[#c8d2ff] outline-none" />
                 </div>
+                {name === 'password' && (
+                  <p className="mt-2 text-xs text-slate-300">
+                    Use at least 8 characters with uppercase, lowercase, number, and special character.
+                  </p>
+                )}
               </div>
             ))}
 

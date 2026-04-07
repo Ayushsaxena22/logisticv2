@@ -1,7 +1,23 @@
 import axios from 'axios';
 
+const resolveApiBaseUrl = () => {
+  if (process.env.REACT_APP_API_URL) {
+    return process.env.REACT_APP_API_URL;
+  }
+
+  if (typeof window === 'undefined') {
+    return 'http://localhost:8080';
+  }
+
+  if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
+    return 'http://localhost:8080';
+  }
+
+  return `${window.location.protocol}//${window.location.hostname}:8080`;
+};
+
 const axiosInstance = axios.create({
-  baseURL: process.env.REACT_APP_API_URL || 'http://localhost:8080',
+  baseURL: resolveApiBaseUrl(),
   timeout: 10000,
   headers: { 'Content-Type': 'application/json' },
 });
